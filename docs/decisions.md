@@ -69,8 +69,9 @@ places where kernel isolation or device access dominate the decision.
 
 **Context.** I want remote access to dashboards, the firewall UI, and services.
 
-**Decision.** Zero port forwards on the WAN interface (verified read-only through the
-firewall API: only the two automatic LAN anti-lockout rules exist). All remote access
+**Decision.** Zero port forwards on the WAN interface, verified read-only through the
+firewall API. (The only automatic rules are OPNsense's anti-lockout rules, which are
+LAN-side and unrelated to WAN exposure.) All remote access
 rides a Tailscale tailnet.
 
 **Why.** Nothing listening on the public internet is the best vulnerability

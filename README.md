@@ -85,8 +85,9 @@ Plus: OPNsense on a small x86 box, a managed PoE+ switch, and a second switch.
 ## Remote access
 
 No services are exposed to the internet. Remote access rides a Tailscale tailnet; the
-firewall shows zero WAN port forwards (verified through the API — only the two
-automatic anti-lockout rules exist).
+firewall has zero WAN port forwards (verified through the API). The only automatic
+rules are OPNsense's anti-lockout rules, which sit on the LAN interface and keep the
+management UI reachable from inside — nothing on WAN.
 
 ## Docs in this repo
 
