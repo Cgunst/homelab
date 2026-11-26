@@ -94,3 +94,51 @@ The two nodes don't need live migration; the workload fits each node.
 **Trade-off.** VMIDs collide between nodes — CT 100 exists on **both** — which has
 already caused near-miss automation mistakes, so tooling and docs carry the node name
 everywhere (see [lessons.md](lessons.md)).
+
+## 7. Secrets manager on a separate, off-site host
+
+**Context.** The automation agent was being handed credentials in clear text, which is
+the opposite of what unattended work needs. I wanted a self-hosted secrets manager the
+agent fetches from at run time instead.
+
+**Decision.** Run Infisical (self-hosted) as a VM on a third Proxmox node at a
+different site, reached only over the tailnet — not on either home node.
+
+**Why.** The agent has privileged access to both home nodes. A secrets manager on a
+host the agent can administer protects nothing from the agent's own mistakes, so
+placement follows the agent's privileges, not just which box has spare RAM. Being
+off-site also takes it out of the home failure domain.
+
+**Proof, not assumption.** Before trusting it, I ran a restore drill: restored a backup
+of the VM as a clone, moved the clone and a jump box onto an isolated bridge with no
+uplink, signed in, and confirmed a dummy test secret matched. Firewall packet counters
+(not just the web page loading) proved the traffic reached the clone, not production.
+Production's config hash was checked unchanged at every step, then everything was
+rolled back.
+
+**Status.** Deployed and drilled. Wiring the agent to it and moving real credentials
+in are the next work order.
+
+## 8. Kubernetes proof of concept: Talos, everything from code
+
+**Context.** I wanted hands-on Kubernetes without a cluster I'd have to babysit or
+rebuild by hand.
+
+**Decision.** Three Talos Linux VMs on pve-main, all control-plane nodes that also run
+workloads, so etcd quorum and the shared API address fail over for real even on one
+host. OpenTofu builds the VMs and applies Talos config; Flux reconciles everything
+inside the cluster from a Git repo. The agent built it under a work order with three
+human gates (hypervisor access, GitHub access, sign-off).
+
+**Why.** Talos has no SSH and no shell, so the only way to change a node is through
+its API and config — which pushes everything into code. The acceptance test that
+mattered: destroy the whole cluster and rebuild it from the repo with no manual steps.
+That runs in about three minutes.
+
+**Guardrails.** The agent's hypervisor token is scoped to one resource pool and a fixed
+VMID range; it must stop if host free RAM would drop below a set floor. The Talos VMs
+get lower CPU priority than the inference containers on the same host. Cluster secrets
+stay outside the repo; anything that must be in Git is SOPS-encrypted.
+
+**Trade-off.** One host means no protection against losing that host. Accepted for a
+PoC; spreading nodes across hosts waits on clustering them.

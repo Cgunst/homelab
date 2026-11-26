@@ -28,6 +28,8 @@ flowchart TB
         LLM1[LLM endpoint, GPU<br/>main inference]
 
         EMB[embeddings endpoint]
+        GENAI[CPU-only LLM endpoint<br/>NVR event descriptions]
+        K8S[Kubernetes PoC<br/>3 × Talos control-plane VMs]
     end
     subgraph G2 [guests on pve-mini]
         NVR[NVR — object detection<br/>Coral TPU + iGPU]
@@ -41,6 +43,12 @@ flowchart TB
     end
     N1 --- G1
     N2 --- G2
+    TS --- OFF[Off-site Proxmox node<br/>separate site, tailnet only]
+    subgraph G3 [guests off-site]
+        SEC[secrets manager — Infisical]
+        JUMP[jump box VM]
+    end
+    OFF --- G3
 
 ```
 
@@ -51,8 +59,9 @@ disabled; segmentation and further network work remain in progress.
 
 | Node | CPU | RAM | Accelerators | Storage | Role |
 |---|---|---|---|---|---|
-| pve-main | 20-core Xeon (E5 v4-class) | 251 GiB | AMD workstation GPU (Radeon-class), display-only Quadro | LVM-thin | GPU inference guests |
+| pve-main | 20-core Xeon (E5 v4-class) | 251 GiB | AMD workstation GPU (Radeon-class), display-only Quadro | LVM-thin | GPU inference guests, Kubernetes PoC |
 | pve-mini | 8-core Ryzen U-series | 62 GiB | AMD iGPU + Google Coral Edge TPU (PCIe) | ZFS | most services, NVR, monitoring, agent |
+| off-site | — | — | — | — | secrets manager + jump box, separate failure domain |
 
 Plus: OPNsense on a small x86 box, a managed PoE+ switch, and a second switch.
 
@@ -68,8 +77,10 @@ Plus: OPNsense on a small x86 box, a managed PoE+ switch, and a second switch.
 | Media | open-source media server | iGPU transcode |
 | Home automation | Home Assistant OS VM | USB radio passthrough |
 | Wireless | UniFi controller guest + APs | |
-| LLM inference | llama.cpp-class servers in LXC; main endpoint on GPU via a loader that puts MoE experts in system RAM | fully local |
-| Automation agent | Hermes agent in an unprivileged LXC | writes most of the lab docs; operates under work orders |
+| LLM inference | llama.cpp-class servers in LXC; main endpoint on GPU via a loader that puts MoE experts in system RAM; a separate CPU-only endpoint serves the NVR so it never contends with the GPU | fully local |
+| Automation agent | Hermes agent in an unprivileged LXC (16 GiB) | writes most of the lab docs; operates under work orders; local model by default, cloud models available for harder work |
+| Secrets manager | self-hosted Infisical on a VM at the off-site node | deployed and restore-drilled; agent integration and credential migration still to do |
+| Kubernetes (proof of concept) | 3-node Talos Linux cluster on pve-main, built with OpenTofu, managed by Flux GitOps | rebuildable from the repo with no manual steps; still a PoC, no production workloads |
 
 ## Remote access
 
@@ -82,3 +93,5 @@ automatic anti-lockout rules exist).
 - [docs/decisions.md](docs/decisions.md) — decision records.
 - [docs/lessons.md](docs/lessons.md) — real failures and fixes.
 - [docs/operations.md](docs/operations.md) — operations documentation.
+
+Last updated: November 25, 2026.
