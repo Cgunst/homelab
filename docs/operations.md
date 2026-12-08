@@ -12,6 +12,9 @@
   stuck renewal is quiet.
 - Known-accepted states (e.g. "no backup job on this VM") are **acknowledged**, never
   suppressed — the CRIT stays visible as a fact until it's actually fixed.
+- Every name behind the reverse proxy gets its own certificate and HTTPS check, so a
+  dead route or a stalled renewal is a named alarm rather than a surprise; the proxy's
+  own service state is checked as well.
 
 ## Alerting
 

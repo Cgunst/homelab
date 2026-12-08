@@ -35,6 +35,7 @@ flowchart TB
         NVR[NVR — object detection<br/>Coral TPU + iGPU]
         DNS[DNS: Pi-hole + Unbound]
         CA[internal ACME CA — step-ca]
+        RP[reverse proxy — Caddy<br/>one wildcard HTTPS site,<br/>per-service matchers, LAN-only bind]
         MON[monitoring VM — Checkmk + dashboard]
         AGENT[automation/agent container]
         HOME[home automation VM]
@@ -70,16 +71,17 @@ Plus: OPNsense on a small x86 box, a managed PoE+ switch, and a second switch.
 | Role | What runs it | Notes |
 |---|---|---|
 | Firewall / gateway / DHCP | OPNsense | LAN bridge, single NAT, dnsmasq DHCP, zero WAN port forwards |
-| DNS chain | Pi-hole → Unbound (DoT upstream) | lab-internal resolvers only |
+| DNS chain | Pi-hole → Unbound (DoT upstream) | split DNS: internal-only records on both resolvers; the public zone carries DNSSEC and CAA |
 | Virtualization | Proxmox VE on both nodes | separate installs; not clustered |
-| Internal PKI | step-ca as an ACME server | private CA |
-| Monitoring | Checkmk + dashboard in Docker on a dedicated VM | PVE API tokens scoped to an auditor role, SNMPv3 to the switch |
+| PKI | step-ca as an internal ACME server, plus a publicly trusted Let's Encrypt wildcard for a lab subdomain via DNS-01 | private CA for internal names; the registrar API key is held only in the secrets manager |
+| Reverse proxy | Caddy in an unprivileged container | LAN-only bind; per-service host matchers inside one wildcard site; default 403 for anything unmatched; strict backend certificate verification (homelab CA, or a pinned leaf for the one self-signed backend); HSTS; HTTP→HTTPS redirect |
+| Monitoring | Checkmk + dashboard in Docker on a dedicated VM | PVE API tokens scoped to an auditor role, SNMPv3 to the switch; per-collector machine identities; certificate and HTTPS checks for every proxied name |
 | Media | open-source media server | iGPU transcode |
 | Home automation | Home Assistant OS VM | USB radio passthrough |
 | Wireless | UniFi controller guest + APs | |
 | LLM inference | llama.cpp-class servers in LXC; main endpoint on GPU via a loader that puts MoE experts in system RAM; a separate CPU-only endpoint serves the NVR so it never contends with the GPU | fully local |
 | Automation agent | Hermes agent in an unprivileged LXC (16 GiB) | writes most of the lab docs; operates under work orders; local model by default, cloud models available for harder work |
-| Secrets manager | self-hosted Infisical on a VM at the off-site node | deployed and restore-drilled; agent integration and credential migration still to do |
+| Secrets manager | self-hosted Infisical on a VM at the off-site node | deployed and restore-drilled; credential migration done for every MCP server, monitoring collector and the reverse proxy — each uses its own machine identity, and a small launcher fetches its secrets into process memory at start. The only credential at rest for each is its own owner-readable bootstrap identity; the last legacy credential files are being retired |
 | Kubernetes (proof of concept) | 3-node Talos Linux cluster on pve-main, built with OpenTofu, managed by Flux GitOps | rebuildable from the repo with no manual steps; still a PoC, no production workloads |
 
 ## Remote access
@@ -95,4 +97,4 @@ management UI reachable from inside — nothing on WAN.
 - [docs/lessons.md](docs/lessons.md) — real failures and fixes.
 - [docs/operations.md](docs/operations.md) — operations documentation.
 
-Last updated: November 25, 2026.
+Last updated: December 7, 2026.

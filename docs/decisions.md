@@ -117,8 +117,11 @@ uplink, signed in, and confirmed a dummy test secret matched. Firewall packet co
 Production's config hash was checked unchanged at every step, then everything was
 rolled back.
 
-**Status.** Deployed and drilled. Wiring the agent to it and moving real credentials
-in are the next work order.
+**Status.** Deployed, drilled, and the credential migration is done for every
+automated consumer (the agent's MCP servers, the monitoring collectors, the reverse
+proxy): each runs its own machine identity and fetches secrets into process memory at
+start through a small launcher. The only credential at rest per consumer is its own
+owner-readable bootstrap identity.
 
 ## 8. Kubernetes proof of concept: Talos, everything from code
 
@@ -143,3 +146,95 @@ stay outside the repo; anything that must be in Git is SOPS-encrypted.
 
 **Trade-off.** One host means no protection against losing that host. Accepted for a
 PoC; spreading nodes across hosts waits on clustering them.
+
+## 9. One wildcard certificate instead of per-service certificates
+
+**Context.** A per-service public certificate publishes every service name, forever, in
+Certificate Transparency logs — a free enumeration of what exists.
+
+**Decision.** Issue a single Let's Encrypt wildcard for a lab subdomain and route every
+service by host matcher inside one proxy site. Only the wildcard identity is ever
+public; service names live only in internal DNS.
+
+**Why.** Certificate Transparency is a public record you cannot opt out of. A wildcard
+makes that public record constant while the service list stays private — and adding a
+service is a config line, not a new certificate.
+
+**Trade-off.** One certificate is one renewal dependency for every name behind it.
+Mitigated by monitoring: per-name HTTPS checks catch a dead route, expiry checks catch
+a stuck renewal.
+
+## 10. DNS-01 through the registrar API, with the key held only in the secrets manager
+
+**Context.** A wildcard requires DNS-01, which means programmatic writes to the public
+DNS zone.
+
+**Decision.** The proxy's certificate module talks to the registrar's DNS API. The API
+key lives only in the secrets manager and is delivered into the proxy's process
+environment at start by the launcher — never written to a file where the proxy runs
+(the proxy's only credential at rest is its own bootstrap identity for the secrets
+manager). API access is enabled for that one domain only.
+
+**Why.** No challenge ports open and no manual DNS records, while the zone-editing
+credential gets the same treatment as every other secret: one holder, fetched at
+runtime, out of the process environment only.
+
+**Trade-off.** A registrar API key can modify any record in the zone — registrars don't
+scope keys by record type. Accepted: the secrets manager is the single holder and
+rotation is a two-minute operation.
+
+## 11. Local DNS records on both resolvers, and never a forward for the subdomain
+
+**Context.** The public zone is DNSSEC-signed. A validating resolver that forwards the
+subdomain to an internal resolver serving unsigned local data would judge every answer
+bogus (SERVFAIL) — the signed parent zone proves the delegation should have signatures.
+
+**Decision.** Publish the lab names as local records on both internal resolvers (the
+filtering resolver's local DNS and the recursive resolver's host overrides) and
+deliberately create no forward for the subdomain.
+
+**Why.** Local records are answered by each resolver itself and bypass downstream
+DNSSEC validation entirely, so resolution works regardless of either resolver's
+validation settings — without weakening the signed public zone.
+
+**Trade-off.** Two records per name must stay in sync; every change adds both as an
+audited pair (identifier recorded, read back, resolution proven from several hosts).
+
+## 12. Admin pages behind one LAN-only proxy, with break-glass direct access
+
+**Context.** Each infrastructure admin UI — hypervisors, the network controller, DNS
+filtering, monitoring — has its own certificate and address. Consolidation improves
+consistency but concentrates the administrative path.
+
+**Decision.** Serve the admin pages through the single LAN-only reverse proxy under the
+wildcard, keep every direct address working as a break-glass path, and treat enabling
+two-factor authentication on the hypervisors as the planned compensating control (a
+decision to make, not yet scheduled).
+
+**Why.** One hardened TLS entry point with strict backend certificate verification
+replaces a pile of self-signed trust exceptions, while the break-glass paths keep a
+proxy failure from becoming an administrative lockout.
+
+**Trade-off.** The proxy is now part of the admin path for four services. Accepted while
+it stays LAN-bound; each page gets its own risk review before joining (the firewall's
+admin page waits until the service itself is prepared for a proxy in front of it).
+
+## 13. Retry startup instead of failing open when the secrets manager is unreachable
+
+**Context.** The reverse proxy cannot start without its secrets — fail-closed by
+design. But the secrets manager is off-site, so an internet or site outage spanning a
+reboot would otherwise leave the unit in a failed state until someone manually
+restarted it after connectivity returned.
+
+**Decision.** Keep fail-closed semantics and add self-healing retries: the service
+retries its secret fetch every 30 seconds indefinitely (start-rate limiting disabled).
+The proxy never runs without its secrets — it just keeps trying until the fetch
+succeeds, then comes up on its own.
+
+**Why.** Recovery needs no operator action and no weakened credential handling. Issued
+certificates keep their full validity in storage, so recovery needs no new certificate
+orders.
+
+**Trade-off.** During the outage the proxied names are down. That is the monitoring
+system's job to announce: the service check and the per-name HTTPS checks turn the
+outage into an alert, not a mystery.

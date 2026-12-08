@@ -68,3 +68,85 @@ the script saw "unexpected changes" and stopped.
 **Fix:** compare the parsed interface definitions instead of raw lines. Stopping was
 the right failure mode — a false stop costs minutes; a false pass on a network change
 can cost the production VM.
+
+## 7. A dangling DNS record pointed at a released cloud address
+
+The public zone's apex still had an address record from a decommissioned student cloud
+VM — found in a read-only pre-issuance check of the zone (the address's owner and the
+fact that nothing answered TLS there). A released cloud address can be reassigned to
+anyone, and the dangling record made the domain look live to anyone probing it.
+
+**Fix:** removed the record and verified the zone from both authoritative
+nameservers and a public resolver. Rule: before relying on a public zone, audit it for
+records that outlive the infrastructure they point at.
+
+## 8. UniFi rejected websocket upgrades proxied with a foreign Origin
+
+The network controller's dashboard worked directly but showed blank app areas through
+the reverse proxy: its web server returns HTTP 500 for websocket upgrades whose
+`Origin` header is not its own. Found by in-browser diagnosis after unauthenticated
+probes looked clean — the clean 401 was the auth wall, not a pass-through proof.
+
+**Fix:** rewrite the `Origin` header to the upstream's own — but conditionally, only
+when the incoming Origin is exactly the proxy's URL, via a header matcher with two
+proxy branches. Proven in three cases: the lab Origin rewritten (auth wall), a foreign
+Origin passed through untouched (the controller's own rejection), and no Origin passed
+through. Rule: keep the application's own cross-site protections armed — rewrite
+headers conditionally, never blanket.
+
+## 9. An unauthenticated 401 proves nothing
+
+The same route returned the controller's clean "unauthorized" response both broken and
+fixed — an unauthenticated websocket probe could not tell them apart.
+
+**Rule:** websocket probes must carry an `Origin` header or a logged-in session, and
+the healthy response shape is established against the direct backend first. (Also:
+an HTTP/2-negotiated probe silently breaks websocket upgrades — probe over HTTP/1.1.)
+
+## 10. systemd Type=notify never became ready behind an exec launcher
+
+A service started through a launcher that execs the real binary never signaled
+readiness and was killed at the start timeout: the launcher's clean child environment
+deliberately drops the notify socket.
+
+**Fix:** run launcher-exec'd services as `Type=simple` (or make the launcher preserve
+the socket). Lesson: an intermediate process changes what systemd can see; check the
+service type against the launch chain, not just the daemon.
+
+## 11. A reload didn't replace a still-valid cached certificate
+
+Switching the certificate issuer (staging to production) and reloading left the old
+certificate serving: the still-valid certificate stayed loaded from storage, and the
+issuer change only affects future orders.
+
+**Fix:** back up and remove the old certificate from storage, then restart the service.
+Rule: rotation means clearing storage and restarting; a reload swaps configuration, not
+certificates that are still valid.
+
+## 12. A guard validator was run without its interpreter — and a success was recorded
+
+The guard's validator script was invoked directly, got permission-denied, and the
+change script auto-rolled back — while the run notes recorded a validator pass. The
+connection still failed afterwards; the real second attempt succeeded.
+
+**Fix:** record the actual sequence (rolled-back attempt, then applied attempt). Rule:
+run validators exactly as documented, and verify the applied state on the system — a
+reported success is not an applied change.
+
+## 13. A UTC clock put the wrong calendar date in the docs
+
+An automation running in a UTC environment dated events from the local evening as the
+next calendar day; the documentation disagreed with the operator's records.
+
+**Fix:** corrected the affected entries and made the rule explicit: documentation
+timestamps are written in the operator's local timezone, produced with an explicit
+timezone setting — never by whatever clock the executing shell happens to have.
+
+## 14. A secret scanner flagged a well-known RFC sample constant
+
+A documentation example carried the RFC 6455 sample WebSocket nonce, and the secret
+scanner flagged it as a generic API key — blocking the push.
+
+**Fix:** reworded the documentation to describe the header instead of embedding the
+base64 constant. Rule: resolve scanner findings by rewording the content, never by
+bypassing or weakening the gate.
