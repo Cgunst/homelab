@@ -5,6 +5,7 @@
 - The services dashboard is a view, not an availability test. Where an integration couldn't use a narrow read credential, the tile was removed rather than granting wider access.
 - Check both the user-facing HTTPS route and the service behind it. Check certificate expiry and actual renewal; the first catches an expired certificate, the second catches a stuck renewer before expiry.
 - Track accepted gaps as gaps. A failed or incomplete observation should not turn into green status. See the [health collector migration](https://github.com/Cgunst/ai-agent-ops/blob/main/docs/retiring-root-ssh.md) for the regression test and the verification sequence.
+- Keep UPS shutdown decisions on the host so a dashboard outage does not stop local monitoring. The [UPS case study](proxmox-ups-monitoring-and-recovery.md) covers source filtering, timer validation and the pending outage test.
 
 ## Alerting
 

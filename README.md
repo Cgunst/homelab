@@ -30,5 +30,6 @@ The two Proxmox installs are not a cluster. Their guest IDs can repeat, so backu
 ## Operations notes
 
 - [Backup and disaster recovery](docs/backup-and-dr.md): coverage, a restore test, boot ordering and reboot gates.
+- [Proxmox UPS monitoring and automated shutdown](docs/proxmox-ups-monitoring-and-recovery.md): host-level shutdown policy for six guests, restricted telemetry and a pending physical-outage test.
 - [Decision records](docs/decisions.md), [lessons](docs/lessons.md), and [operations](docs/operations.md).
 - [AI agent operations](https://github.com/Cgunst/ai-agent-ops): credential brokering, human review and approval boundaries.
