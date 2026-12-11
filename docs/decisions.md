@@ -1,7 +1,7 @@
 # Decision records
 
 Short records of real choices in this lab.
-Sanitized: role names instead of hostnames, documentation address space.
+Sanitized: role names and general descriptions rather than internal identifiers.
 
 ## 1. Internal ACME CA with a name-constrained intermediate
 
@@ -9,20 +9,18 @@ Sanitized: role names instead of hostnames, documentation address space.
 serving self-signed certs. Browsers and API clients needed pinning or exemptions, and
 certificate drift went unnoticed.
 
-**Decision.** Run step-ca as an ACME server on a dedicated unprivileged LXC guest
-(`ca.internal`). Keep the root CA offline-grade and issue a **constrained intermediate**:
-the intermediate may only sign names under the `internal` DNS suffix and addresses in
-the lab's documentation-style `10.10.0.0/16`-equivalent range, `pathlen: 0`. Wildcard
-issuance is disallowed by policy. Services enroll via ACME with their own
-`*.internal` name.
+**Decision.** Run step-ca as an ACME server on a dedicated unprivileged LXC guest.
+The issuing intermediate is constrained to the lab's DNS namespace and address space
+and cannot delegate to another CA. The private CA does not issue wildcards. Services
+enroll via ACME with individual names.
 
-**Why.** Name constraints mean a leaked leaf or even a compromised ACME account can
-never mint a certificate for a real internet domain — the policy limits the blast
-radius cryptographically, not just procedurally. Automated renewal removes the manual
-renewal treadmill.
+**Why.** Clients that validate the constraints will reject certificates outside the
+permitted namespace. That limits what the intermediate can issue. Automated renewal
+reduces manual certificate handling.
 
-**Trade-off.** The CA is now a critical dependency: loss stops all renewals. My backup
-and restore procedure for it is still draft and untested, which I track as a known gap.
+**Trade-off.** The CA is a dependency for issuance and renewal. In a later isolated
+restore test, the recovered CA responded successfully to its health check. That test
+did not exercise a production cutover.
 One service (the firewall GUI) stayed on a manually issued long-lived certificate after
 I assessed the ACME plugin's challenge options — the plugin could alter firewall rules
 during HTTP-01, which I judged worse than a manual renewal I can monitor for expiry.
@@ -32,13 +30,12 @@ during HTTP-01, which I judged worse than a manual renewal I can monitor for exp
 **Context.** Checkmk and the dashboard both need hypervisor data. The simplest setup —
 root credentials — would hand a monitoring VM full control of both nodes.
 
-**Decision.** Create a dedicated API user on each node with the built-in
-**PVEAuditor role at `/`** (read-only), token-based, secrets stored 600 on-host and
-mirrored only in protected stores.
+**Decision.** Use dedicated audit-role API tokens for hypervisor monitoring. See the
+[credential-brokering design](https://github.com/Cgunst/ai-agent-ops/blob/main/docs/credential-brokering.md)
+for how the separate agent collector gets limited API access.
 
-**Why.** Monitoring is the service that gets breached first in a lot of attack paths.
-Read-only at the API-role level means a compromised monitoring VM cannot start, stop,
-or reconfigure anything.
+**Why.** Read access for monitoring should not provide permission to start, stop, or
+reconfigure the monitored hosts and guests.
 
 ## 3. Big-model inference: GPU + system-RAM expert offload behind a systemd service
 
@@ -92,36 +89,21 @@ migrated only manually. Every operational doc must name the node with any VMID.
 **Why.** A cluster joins failure domains (quorum, shared auth, correlated updates).
 The two nodes don't need live migration; the workload fits each node.
 
-**Trade-off.** VMIDs collide between nodes — CT 100 exists on **both** — which has
-already caused near-miss automation mistakes, so tooling and docs carry the node name
-everywhere (see [lessons.md](lessons.md)).
+**Trade-off.** Guest IDs repeat between hosts. Tooling and docs carry the host, guest
+type and ID together. PBS uses [per-host namespaces](backup-and-dr.md) for the same
+reason.
 
-## 7. Secrets manager on a separate, off-site host
+## 7. Runtime secrets with a separate identity per consumer
 
-**Context.** The automation agent was being handed credentials in clear text, which is
-the opposite of what unattended work needs. I wanted a self-hosted secrets manager the
-agent fetches from at run time instead.
+**Context.** Unattended services should not need shared plaintext credential files.
 
-**Decision.** Run Infisical (self-hosted) as a VM on a third Proxmox node at a
-different site, reached only over the tailnet — not on either home node.
+**Decision.** Use self-hosted Infisical and separate machine identities for the
+services covered by the migration. A launcher fetches their runtime credentials;
+root-owned wrappers broker specific infrastructure API requests without returning
+credentials to the caller.
 
-**Why.** The agent has privileged access to both home nodes. A secrets manager on a
-host the agent can administer protects nothing from the agent's own mistakes, so
-placement follows the agent's privileges, not just which box has spare RAM. Being
-off-site also takes it out of the home failure domain.
-
-**Proof, not assumption.** Before trusting it, I ran a restore drill: restored a backup
-of the VM as a clone, moved the clone and a jump box onto an isolated bridge with no
-uplink, signed in, and confirmed a dummy test secret matched. Firewall packet counters
-(not just the web page loading) proved the traffic reached the clone, not production.
-Production's config hash was checked unchanged at every step, then everything was
-rolled back.
-
-**Status.** Deployed, drilled, and the credential migration is done for every
-automated consumer (the agent's MCP servers, the monitoring collectors, the reverse
-proxy): each runs its own machine identity and fetches secrets into process memory at
-start through a small launcher. The only credential at rest per consumer is its own
-owner-readable bootstrap identity.
+**Verification.** An isolated restore drill confirmed a dummy secret on the restored
+copy. The restore was checked separately from production.
 
 ## 8. Kubernetes proof of concept: Talos, everything from code
 
@@ -139,10 +121,9 @@ its API and config — which pushes everything into code. The acceptance test th
 mattered: destroy the whole cluster and rebuild it from the repo with no manual steps.
 That runs in about three minutes.
 
-**Guardrails.** The agent's hypervisor token is scoped to one resource pool and a fixed
-VMID range; it must stop if host free RAM would drop below a set floor. The Talos VMs
-get lower CPU priority than the inference containers on the same host. Cluster secrets
-stay outside the repo; anything that must be in Git is SOPS-encrypted.
+**Guardrails.** The work order set an explicit resource scope and a minimum free-memory
+reserve. The Talos VMs get lower CPU priority than the inference containers. Raw cluster
+secrets stay out of Git.
 
 **Trade-off.** One host means no protection against losing that host. Accepted for a
 PoC; spreading nodes across hosts waits on clustering them.
@@ -222,9 +203,8 @@ admin page waits until the service itself is prepared for a proxy in front of it
 ## 13. Retry startup instead of failing open when the secrets manager is unreachable
 
 **Context.** The reverse proxy cannot start without its secrets — fail-closed by
-design. But the secrets manager is off-site, so an internet or site outage spanning a
-reboot would otherwise leave the unit in a failed state until someone manually
-restarted it after connectivity returned.
+design. If its dependency is unreachable during a reboot, a one-shot start attempt
+would leave the service down even after connectivity returned.
 
 **Decision.** Keep fail-closed semantics and add self-healing retries: the service
 retries its secret fetch every 30 seconds indefinitely (start-rate limiting disabled).

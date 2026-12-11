@@ -1,100 +1,34 @@
-# Homelab — architecture and decisions
+# Homelab architecture and operations
 
-A two-node Proxmox VE lab behind an OPNsense firewall, used as a real operations
-environment: services that have to stay up, monitored, patched on a defined process,
-and documented well enough to hand over. This repo describes the architecture, the
-decisions behind it, the lessons from things that broke, and operations.
-
-All addresses here are documentation ranges (RFC 5737 / generic example space), and
-hosts are named by role, not by hostname.
-
-## What the lab is for
-
-- Practice network and systems administration end to end: virtualization, firewalling,
-  DNS, PKI, monitoring, backups, patch management.
-
-- Operate an AI agent under change control (see the companion `ai-agent-ops` repo).
+Two standalone Proxmox VE hosts run this practice environment behind an OPNsense firewall. Proxmox Backup Server (PBS) holds guest recovery points independently of the two hypervisors. I use the lab to practice recovery, infrastructure change control, and running an AI agent with limited access.
 
 ## Architecture
 
 ```mermaid
-flowchart TB
-    ISP[ISP / WAN] --> FW[OPNsense firewall<br/>no WAN port forwards]
-    FW --> SW[Managed PoE switch]
-    TS[Tailscale<br/>remote access only] --- FW
-    SW --> N1[Proxmox node pve-main<br/>20-core Xeon, 251 GiB RAM, AMD workstation GPU]
-    SW --> N2[Proxmox node pve-mini<br/>8-core Ryzen, 62 GiB RAM, iGPU + Coral TPU]
-    subgraph G1 [guests on pve-main]
-        LLM1[LLM endpoint, GPU<br/>main inference]
-
-        EMB[embeddings endpoint]
-        GENAI[CPU-only LLM endpoint<br/>NVR event descriptions]
-        K8S[Kubernetes PoC<br/>3 × Talos control-plane VMs]
-    end
-    subgraph G2 [guests on pve-mini]
-        NVR[NVR — object detection<br/>Coral TPU + iGPU]
-        DNS[DNS: Pi-hole + Unbound]
-        CA[internal ACME CA — step-ca]
-        RP[reverse proxy — Caddy<br/>one wildcard HTTPS site,<br/>per-service matchers, LAN-only bind]
-        MON[monitoring VM — Checkmk + dashboard]
-        AGENT[automation/agent container]
-        HOME[home automation VM]
-        MEDIA[media server]
-        WLC[wireless controller]
-    end
-    N1 --- G1
-    N2 --- G2
-    TS --- OFF[Off-site Proxmox node<br/>separate site, tailnet only]
-    subgraph G3 [guests off-site]
-        SEC[secrets manager — Infisical]
-        JUMP[jump box VM]
-    end
-    OFF --- G3
-
+flowchart LR
+    LAN["Home network"] --- FW["OPNsense and managed switching"]
+    FW --- MAIN["pve-main: inference and Kubernetes PoC"]
+    FW --- MINI["pve-mini: shared services and development"]
+    MAIN -->|"Guest backups"| PBS["PBS: ZFS mirror"]
+    MINI -->|"Guest backups"| PBS
 ```
 
-The home LAN does not currently use VLAN segmentation. Intrusion detection is
-disabled; segmentation and further network work remain in progress.
-
-## Hardware summary (generic)
-
-| Node | CPU | RAM | Accelerators | Storage | Role |
-|---|---|---|---|---|---|
-| pve-main | 20-core Xeon (E5 v4-class) | 251 GiB | AMD workstation GPU (Radeon-class), display-only Quadro | LVM-thin | GPU inference guests, Kubernetes PoC |
-| pve-mini | 8-core Ryzen U-series | 62 GiB | AMD iGPU + Google Coral Edge TPU (PCIe) | ZFS | most services, NVR, monitoring, agent |
-| off-site | — | — | — | — | secrets manager + jump box, separate failure domain |
-
-Plus: OPNsense on a small x86 box, a managed PoE+ switch, and a second switch.
+The two Proxmox installs are not a cluster. Their guest IDs can repeat, so backups use a separate PBS namespace for each host. The Kubernetes proof of concept is a workload on one host, not hypervisor or cross-host high availability.
 
 ## Services by role
 
-| Role | What runs it | Notes |
-|---|---|---|
-| Firewall / gateway / DHCP | OPNsense | LAN bridge, single NAT, dnsmasq DHCP, zero WAN port forwards |
-| DNS chain | Pi-hole → Unbound (DoT upstream) | split DNS: internal-only records on both resolvers; the public zone carries DNSSEC and CAA |
-| Virtualization | Proxmox VE on both nodes | separate installs; not clustered |
-| PKI | step-ca as an internal ACME server, plus a publicly trusted Let's Encrypt wildcard for a lab subdomain via DNS-01 | private CA for internal names; the registrar API key is held only in the secrets manager |
-| Reverse proxy | Caddy in an unprivileged container | LAN-only bind; per-service host matchers inside one wildcard site; default 403 for anything unmatched; strict backend certificate verification (homelab CA, or a pinned leaf for the one self-signed backend); HSTS; HTTP→HTTPS redirect |
-| Monitoring | Checkmk + dashboard in Docker on a dedicated VM | PVE API tokens scoped to an auditor role, SNMPv3 to the switch; per-collector machine identities; certificate and HTTPS checks for every proxied name |
-| Media | open-source media server | iGPU transcode |
-| Home automation | Home Assistant OS VM | USB radio passthrough |
-| Wireless | UniFi controller guest + APs | |
-| LLM inference | llama.cpp-class servers in LXC; main endpoint on GPU via a loader that puts MoE experts in system RAM; a separate CPU-only endpoint serves the NVR so it never contends with the GPU | fully local |
-| Automation agent | Hermes agent in an unprivileged LXC (16 GiB) | writes most of the lab docs; operates under work orders; local model by default, cloud models available for harder work |
-| Secrets manager | self-hosted Infisical on a VM at the off-site node | deployed and restore-drilled; credential migration done for every MCP server, monitoring collector and the reverse proxy — each uses its own machine identity, and a small launcher fetches its secrets into process memory at start. The only credential at rest for each is its own owner-readable bootstrap identity; the last legacy credential files are being retired |
-| Kubernetes (proof of concept) | 3-node Talos Linux cluster on pve-main, built with OpenTofu, managed by Flux GitOps | rebuildable from the repo with no manual steps; still a PoC, no production workloads |
+| Role | What runs it |
+| --- | --- |
+| Network and DNS | OPNsense provides the gateway and DHCP; Pi-hole and Unbound provide filtering and resolution. The hypervisor hosts have resolver fallbacks that do not depend on a guest being up. |
+| TLS and reverse proxy | step-ca provides internal certificate issuance. Caddy routes private web services and uses a publicly trusted wildcard issued via DNS-01. Public certificate trust does not mean the services are publicly reachable. |
+| Monitoring | Checkmk, a services dashboard, HTTP health probes and scheduled-job heartbeats. The health collector's read-only API replacement is at the [canary gate](https://github.com/Cgunst/ai-agent-ops/blob/main/docs/retiring-root-ssh.md). |
+| Backup and recovery | Dedicated PBS with mirrored storage, per-host guest namespaces and server-side retention. Initial coverage and a container restore were verified. |
+| Compute host | GPU-backed and CPU-only model inference, an embeddings service, and a Talos Kubernetes proof of concept built with OpenTofu and managed with Flux. |
+| Shared services host | Home Assistant, media, UniFi network management, a Frigate NVR with Coral TPU and hardware decode, and development workloads, alongside DNS, TLS and monitoring. |
+| Agent and credentials | Hermes Agent runs in an unprivileged Linux container under written work orders. Self-hosted Infisical supplies runtime credentials to covered consumers through their own machine identities. |
 
-## Remote access
+## Operations notes
 
-No services are exposed to the internet. Remote access rides a Tailscale tailnet; the
-firewall has zero WAN port forwards (verified through the API). The only automatic
-rules are OPNsense's anti-lockout rules, which sit on the LAN interface and keep the
-management UI reachable from inside — nothing on WAN.
-
-## Docs in this repo
-
-- [docs/decisions.md](docs/decisions.md) — decision records.
-- [docs/lessons.md](docs/lessons.md) — real failures and fixes.
-- [docs/operations.md](docs/operations.md) — operations documentation.
-
-Last updated: December 7, 2026.
+- [Backup and disaster recovery](docs/backup-and-dr.md): coverage, a restore test, boot ordering and reboot gates.
+- [Decision records](docs/decisions.md), [lessons](docs/lessons.md), and [operations](docs/operations.md).
+- [AI agent operations](https://github.com/Cgunst/ai-agent-ops): credential brokering, human review and approval boundaries.

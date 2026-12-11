@@ -5,15 +5,12 @@ afterwards. Sanitized to role names and documentation addressing.
 
 ## 1. VMIDs collide across two separate hypervisor installs
 
-Two Proxmox nodes, two independent installs, no cluster — which means **CT 100 exists
-on both nodes** (one service guest on each, totally unrelated). Every `pct` command is
-node-local, so an automation that "just knows CT 100" will patch, snapshot, or shut
-down the wrong guest on the wrong node.
+Two standalone Proxmox installs can assign the same ID to unrelated guests. An ID
+alone is not a safe selector for a patch, backup or shutdown.
 
-**Fix:** every doc, script, inventory row, and runbook line carries the node name next
-to the VMID (`CT 100 @ pve-main` vs `CT 100 @ pve-mini`), and remote execution always
-addresses the node first (`ssh <node> pct exec <id> …`). Boring, but it was a real
-near-miss class of bug, not a hypothetical.
+**Fix:** carry the host, guest type and ID together in inventory, runbooks and tooling.
+The same model applies to recovery: [use host namespaces on PBS](backup-and-dr.md)
+instead of treating guest IDs as globally unique.
 
 ## 2. Alerting that silently wasn't
 
