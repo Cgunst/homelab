@@ -7,8 +7,8 @@ Two standalone Proxmox VE hosts run this practice environment behind an OPNsense
 ```mermaid
 flowchart LR
     LAN["Home network"] --- FW["OPNsense and managed switching"]
-    FW --- MAIN["pve-main: inference and Kubernetes PoC"]
-    FW --- MINI["pve-mini: shared services and development"]
+    FW --- MAIN["Compute host: inference and Kubernetes PoC"]
+    FW --- MINI["Shared services host: shared services and development"]
     MAIN -->|"Guest backups"| PBS["PBS: ZFS mirror"]
     MINI -->|"Guest backups"| PBS
 ```
