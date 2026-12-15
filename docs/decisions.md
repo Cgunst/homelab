@@ -110,7 +110,7 @@ copy. The restore was checked separately from production.
 **Context.** I wanted hands-on Kubernetes without a cluster I'd have to babysit or
 rebuild by hand.
 
-**Decision.** Three Talos Linux VMs on pve-main, all control-plane nodes that also run
+**Decision.** Three Talos Linux VMs on the compute host, all control-plane nodes that also run
 workloads, so etcd quorum and the shared API address fail over for real even on one
 host. OpenTofu builds the VMs and applies Talos config; Flux reconciles everything
 inside the cluster from a Git repo. The agent built it under a work order with three
