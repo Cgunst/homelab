@@ -3,13 +3,13 @@
 Things that actually broke, misled, or nearly bit me — each one with what changed
 afterwards. Sanitized to role names and documentation addressing.
 
-## 1. VMIDs collide across two separate hypervisor installs
+## 1. Guest identifiers collide across two separate hypervisor installs
 
 Two standalone Proxmox installs can assign the same ID to unrelated guests. An ID
 alone is not a safe selector for a patch, backup or shutdown.
 
 **Fix:** carry the host, guest type and ID together in inventory, runbooks and tooling.
-The same model applies to recovery: [use host namespaces on PBS](backup-and-dr.md)
+The same model applies to recovery: [use host namespaces on Proxmox Backup Server](backup-and-dr.md)
 instead of treating guest IDs as globally unique.
 
 ## 2. Alerting that silently wasn't
@@ -27,9 +27,9 @@ themselves are now something I check on every monitoring review.
 
 ## 3. The agent ran itself out of memory checking a download
 
-While building the Kubernetes PoC, the agent verified a ~4.5 GB disk image by reading
+While building the first Kubernetes proof of concept, the agent verified a ~4.5 GB disk image by reading
 the whole file into memory before hashing it. Its container was killed (exit 137).
-Earlier OOM kills had already pushed me to raise the agent container's memory.
+Earlier out-of-memory failures had already pushed me to raise the agent container's memory.
 
 **Fix:** stream every hash and download over 1 GiB, never buffer it; that rule is now
 in the agent's reusable skills, and the container has 16 GiB. Lesson: the agent's own
@@ -37,8 +37,7 @@ host is a resource with limits, and the agent doesn't know them unless told.
 
 ## 4. Out-of-band fixes break "rebuild from code"
 
-A load-balancer component refused to use the Talos nodes because of a node label Talos
-sets by default. The agent's two proposals were to patch the live node config by hand,
+A load balancer rejected the prototype nodes because of a default node label. The agent's two proposals were to patch the live node config by hand,
 or to remove the label manually after every build.
 
 **Fix:** neither. Both create drift — the next config apply puts the label back, and a
@@ -46,7 +45,7 @@ manual step breaks the zero-touch rebuild test. Instead the load balancer's char
 set to ignore that label, one value committed to Git. The rule now in the agent's
 skills: no out-of-band changes to anything managed by code.
 
-## 5. CI that was never run locally
+## 5. Continuous integration (CI) that was never run locally
 
 The agent pushed the cluster repo with a CI workflow that included a lint step it had
 never run locally (it skipped installing the linter). Every CI run failed within
@@ -66,7 +65,7 @@ the script saw "unexpected changes" and stopped.
 the right failure mode — a false stop costs minutes; a false pass on a network change
 can cost the production VM.
 
-## 7. A dangling DNS record pointed at a released cloud address
+## 7. A dangling Domain Name System (DNS) record pointed at a released cloud address
 
 The public zone's apex still had an address record from a decommissioned student cloud
 VM — found in a read-only pre-issuance check of the zone (the address's owner and the
@@ -77,10 +76,10 @@ anyone, and the dangling record made the domain look live to anyone probing it.
 nameservers and a public resolver. Rule: before relying on a public zone, audit it for
 records that outlive the infrastructure they point at.
 
-## 8. UniFi rejected websocket upgrades proxied with a foreign Origin
+## 8. UniFi rejected WebSocket upgrades proxied with a foreign Origin
 
 The network controller's dashboard worked directly but showed blank app areas through
-the reverse proxy: its web server returns HTTP 500 for websocket upgrades whose
+the reverse proxy: its web server returns HTTP 500 for WebSocket upgrades whose
 `Origin` header is not its own. Found by in-browser diagnosis after unauthenticated
 probes looked clean — the clean 401 was the auth wall, not a pass-through proof.
 
@@ -94,11 +93,11 @@ headers conditionally, never blanket.
 ## 9. An unauthenticated 401 proves nothing
 
 The same route returned the controller's clean "unauthorized" response both broken and
-fixed — an unauthenticated websocket probe could not tell them apart.
+fixed — an unauthenticated WebSocket probe could not tell them apart.
 
-**Rule:** websocket probes must carry an `Origin` header or a logged-in session, and
+**Rule:** WebSocket probes must carry an `Origin` header or a logged-in session, and
 the healthy response shape is established against the direct backend first. (Also:
-an HTTP/2-negotiated probe silently breaks websocket upgrades — probe over HTTP/1.1.)
+an HTTP/2-negotiated probe silently breaks WebSocket upgrades — probe over HTTP/1.1.)
 
 ## 10. systemd Type=notify never became ready behind an exec launcher
 
@@ -116,9 +115,7 @@ Switching the certificate issuer (staging to production) and reloading left the 
 certificate serving: the still-valid certificate stayed loaded from storage, and the
 issuer change only affects future orders.
 
-**Fix:** back up and remove the old certificate from storage, then restart the service.
-Rule: rotation means clearing storage and restarting; a reload swaps configuration, not
-certificates that are still valid.
+**Fix:** in this case, backing up and removing the old certificate from storage, then restarting the service, replaced it. Check the served issuer after rotation rather than relying on a successful reload.
 
 ## 12. A guard validator was run without its interpreter — and a success was recorded
 

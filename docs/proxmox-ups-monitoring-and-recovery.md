@@ -1,24 +1,12 @@
 # Proxmox UPS monitoring and automated shutdown
 
-I configured a remote Proxmox VE homelab server to request a graceful shutdown after five continuous minutes on UPS battery power. It runs three VMs and three Linux containers, including the UPS dashboard. I kept the shutdown logic on the Debian host so it doesn't depend on the dashboard container or the LAN.
+I configured a Proxmox server to request a graceful shutdown after five continuous minutes on uninterruptible power supply (UPS) battery power. Keeping the timer on the host lets it operate even if the dashboard is unavailable.
 
-**Validation status:** Live telemetry and firewall filtering were verified. I exercised a short test timer, simulated power restoration, ran a non-actuating shutdown dry run and read back the firmware recovery setting. A controlled power outage has not yet verified guest shutdown, UPS output cycling or unattended recovery.
+**Validation status:** Live telemetry, a short test timer, simulated power restoration, a shutdown dry run and a firmware readback were verified. Guest shutdown, power cycling and unattended recovery remain unverified in this record.
 
 ## Keep shutdown local and limit dashboard access
 
-```mermaid
-flowchart TD
-    UPS["USB-connected UPS"] -->|"USB HID"| DRIVER["usbhid-ups driver"]
-    DRIVER --> NUT["Loopback-only NUT server"]
-    NUT --> MON["upsmon and upssched"]
-    MON --> HANDLER["Timed shutdown handler"]
-    HANDLER -->|"Shutdown request"| PVE["Proxmox guest and host shutdown"]
-    DASH["PeaNUT dashboard in unprivileged LXC"] -->|"TCP 3493"| FW["nftables source allowlist"]
-    FW --> PROXY["systemd socket proxy"]
-    PROXY --> NUT
-```
-
-Network UPS Tools (NUT) listens on loopback. A separate systemd socket proxies approved LAN queries, with the dedicated nftables ruleset loaded before the listener opens. I added the dashboard path without restarting the USB driver or changing remote administration access. PeaNUT reads telemetry without the privileged credentials used by the local shutdown monitor. I allowed the dashboard, reserved access for a second monitoring client and tested denial from an unlisted container.
+Network UPS Tools (NUT) handles shutdown locally. The PeaNUT dashboard displays telemetry but does not make the shutdown decision. Validation included both a successful dashboard query and a rejected request from an unapproved client.
 
 ## Set the shutdown budget and audit recovery
 
@@ -31,7 +19,7 @@ Network UPS Tools (NUT) listens on loopback. A separate systemd socket proxies a
 
 | Symptom | Evidence | Resolution |
 | --- | --- | --- |
-| NUT listed the UPS, but the driver kept failing | The systemd journal reported insufficient HID permissions; the USB device belonged to the root group. | I reapplied the packaged udev rules to the matching device. Its group changed to `nut`, the driver started and live readings appeared. |
+| NUT listed the UPS, but the driver kept failing | The systemd journal reported insufficient human interface device (HID) permissions; the USB device belonged to the root group. | I reapplied the packaged udev rules to the matching device. Its group changed to `nut`, the driver started and live readings appeared. |
 | PeaNUT's container had a network address but no web listener | The kernel recorded an out-of-memory (OOM) kill at the container's 512 MiB limit. The build directory and systemd unit were missing. | I temporarily allocated 4 GiB and two cores, resumed the build in place and registered the service. I then reduced the running container to 1 GiB and one core. |
 | PeaNUT showed UPS load as unavailable | The local NUT query also lacked the load variable. | I kept the working USB driver and documented the missing metric. Charge and estimated runtime were still available. |
 
@@ -40,8 +28,8 @@ Network UPS Tools (NUT) listens on loopback. A separate systemd socket proxies a
 | Check | Observed result |
 | --- | --- |
 | Live local and remote telemetry | The dashboard matched the host's online status, 100% charge and 1,140-second runtime estimate. |
-| Allowed client | The dashboard container returned `OL` (online). The nftables accept counter rose from 107 to 115 packets during the test. |
-| Unlisted client | The connection timed out after five seconds. The drop counter rose from zero to five packets. |
+| Allowed client | The dashboard returned `OL` (online). |
+| Unlisted client | The query timed out and the rejected packet count increased. |
 | Scheduler simulation | A separate 10-second test timer logged expiry. Simulated restoration after three seconds produced no expiry entry, consistent with cancellation. |
 | Shutdown dry run | The controller selected the intended USB driver in test mode. No power command was sent. |
 
@@ -52,4 +40,4 @@ Network UPS Tools (NUT) listens on loopback. A separate systemd socket proxies a
 - [ ] During a sustained outage, measure shutdown duration and remaining battery runtime. After restart, check the previous boot's logs for guest timeouts or forced stops.
 - [ ] Verify that UPS output cycles, the host starts without intervention and required applications respond after power returns.
 - [ ] Repeat with utility power returning during shutdown and check whether the host recovers without intervention.
-- [ ] After recovery, recheck the dashboard and confirm the firewall still denies an unlisted client.
+- [ ] After recovery, recheck the dashboard and repeat the negative access test.
