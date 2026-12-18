@@ -20,5 +20,6 @@ For the next Kubernetes deployment, I separated two questions: could the service
 
 - [Documentation index](docs/README.md): operating checks, decision records and lessons from failures.
 - [AI agent operations](https://github.com/Cgunst/ai-agent-ops): how I scope work, review proposed changes and separate test results from approval.
+- [Read-only camera tools](https://github.com/Cgunst/camera-readonly-mcp): a Model Context Protocol server that accepts device aliases and fixed read operations instead of arbitrary commands. It supports ONVIF and certificate-pinned HTTPS.
 
 These are project records, not a live inventory. The prototype is historical.
