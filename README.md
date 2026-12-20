@@ -23,6 +23,8 @@ For the next Kubernetes deployment, I separated two questions: could the service
 
 ## Where to look
 
+- [Nightly GitHub backup repair](docs/nightly-backup.md): why the backup stopped, what changed and when to roll back.
+- [Operations evidence](docs/operations-evidence.md): age limits, local model routing and a side-by-side collector comparison.
 - [Documentation index](docs/README.md): operating checks, decision records and lessons from failures.
 - [AI agent operations](https://github.com/Cgunst/ai-agent-ops): how I scope work, review proposed changes and separate test results from approval.
 - [Read-only camera tools](https://github.com/Cgunst/camera-readonly-mcp): a Model Context Protocol server that accepts device aliases and fixed read operations instead of arbitrary commands. It supports ONVIF and certificate-pinned HTTPS.
