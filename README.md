@@ -16,6 +16,11 @@ Start with the [backup and disaster recovery case](docs/backup-and-dr.md). It ex
 
 For the next Kubernetes deployment, I separated two questions: could the service survive losing one node, and could I replace that node? I took one virtual machine offline at a time and checked that workloads could move without losing test data. I then rebuilt one node and verified that its replacement joined the control plane and could store data again. Those results cover a single guest failure, not a physical host outage or a restore after losing quorum.
 
+## Two design questions
+
+- [How do you establish trust in an internal certificate authority?](docs/decisions.md#1-internal-certificate-authority-ca-with-a-name-constrained-intermediate)
+- [What should a dashboard be able to see but not change?](docs/decisions.md#2-separate-monitoring-from-administration)
+
 ## Where to look
 
 - [Documentation index](docs/README.md): operating checks, decision records and lessons from failures.
