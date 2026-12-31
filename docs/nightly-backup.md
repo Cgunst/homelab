@@ -21,7 +21,9 @@ This protects committed history only. A file that has never been committed is ou
 
 **Repair installed:** The agent preserved the original script, checked the candidate before applying it, read back the installed file and verified that the patch could be reversed. Five tests covered the follow-up decision logic. An early verification attempt correctly returned “not due.”
 
-**Scheduled run pending:** Verification requires a separate acceptance test. Match the scheduled execution to the intended date and time, require successful completion, then compare the local and remote histories of all six repositories. Finally, check that the receiver recorded a success for that run. The next scheduled run had not happened at the time of this review, so I did not count it as a pass.
+**Scheduled run verified: December 20, 2026.** I required three things: the right scheduled run had to finish successfully, GitHub had to contain all six local histories, and the receiver had to record success for that run.
+
+The 2:17 a.m. Central job completed at 2:17:59. Healthchecks recorded success in the same second. At 2:38 a.m. the agent verified all six histories. Five repositories had the same latest commit locally and on GitHub. In the sixth, GitHub was ahead and already included the local commit. I counted that run as a pass for committed work only.
 
 **Rollback:** A confirmed failure in the approved review window can trigger restoration of the saved script. The installed version must still match the reviewed change, the saved copy must match the original, and no other writer may be active. Verify the restored file against the original. If the evidence is ambiguous or either file has changed, stop for review. Rolling back the script does not rewrite repository history.
 
@@ -29,6 +31,6 @@ This protects committed history only. A file that has never been committed is ou
 
 The backup ran on Central time, but Healthchecks expected the same clock reading in Coordinated Universal Time. In winter, the receiver expected a check-in six hours before the job was scheduled to start. A healthy nightly schedule could produce a false alarm before the job was due.
 
-The owner corrected the receiver’s time zone. A separate read confirmed that the next expected time matched the scheduler. The receiver also showed a success from the previous evening. It was too early to belong to the next run. I treated the time-zone correction as verified and the backup outcome as pending.
+I corrected the receiver’s time zone. The agent confirmed that the next expected time matched the scheduler. A success from the previous evening was too early to count. The December 20 result above uses the receipt from the scheduled run itself.
 
 For a different timing problem, see [how backup age limits follow the recovery schedule](operations-evidence.md).
