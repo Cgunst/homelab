@@ -45,20 +45,13 @@ did not exercise a production cutover.
 
 **Trade-off.** Remote administration then depends on the access method. A recovery plan must account for losing that access.
 
-## 6. Two separate hypervisor installs, deliberately not clustered
+## 6. Manage three hypervisors separately
 
-**Context.** Two nodes, each with its own Proxmox install (distinct cluster CA
-identities — discovered, not assumed).
+**Decision.** When I added a third host, I kept all three Proxmox Virtual Environment installations separate. One reports a single-member cluster. The hosts don’t share a Proxmox cluster.
 
-**Decision.** Keep them unclustered: independent APIs, independent auth, guests
-migrated only manually. Every operational doc must name the node with any guest identifier.
+**Why.** I didn’t need live migration between hosts. Keeping them separate lets me manage one host without depending on the others for a vote. The [Kubernetes cluster](#14-one-kubernetes-control-plane-across-three-hosts) runs inside virtual machines and has its own voting members.
 
-**Why.** A cluster joins failure domains (quorum, shared auth, correlated updates).
-The two nodes don't need live migration; the workload fits each node.
-
-**Trade-off.** Guest IDs repeat between hosts. Tooling and docs carry the host, guest
-type and ID together. Proxmox Backup Server uses [per-host namespaces](backup-and-dr.md) for the same
-reason.
+**Trade-off.** Moving a guest takes a manual step. Guest numbers can repeat, so the agent checks the source host and guest type as well as the number. Proxmox Backup Server uses [separate namespaces](backup-and-dr.md) for the same reason.
 
 ## 7. Runtime secrets with a separate identity per consumer
 
@@ -119,3 +112,20 @@ The proxy never runs without its secrets — it just keeps trying until the fetc
 succeeds, then comes up on its own.
 
 **Trade-off.** The service stays unavailable while the dependency is down. Test recovery after connectivity returns rather than treating the retry policy as proof.
+
+## 14. One Kubernetes control plane across three hosts
+
+**Decision.** I replaced the [single-host prototype](#8-kubernetes-proof-of-concept) with three control plane virtual machines, one on each physical host. Rebuilding the prototype from code worked, but losing its host would have taken every member offline. The Kubernetes state store, etcd, needs two of its three members to agree on changes. That majority is called a quorum.
+
+### What the agent tested on December 17, 2026
+
+- It stopped and restarted each virtual machine in turn. The remaining pair kept quorum and the Kubernetes application programming interface stayed reachable during the checks.
+- When the Kubernetes service address moved to another node, all 70 connection checks succeeded. A check every second can miss a shorter interruption.
+- It moved a test workload to another node and read back the same marker from the same persistent volume.
+- It rebuilt one virtual machine. The replacement joined as a new member, and a new test volume had a replica on each node.
+
+### What I traded for that design
+
+I have three hosts to maintain, and extra replicas use storage. The test volume had three copies, but I kept two for the monitoring volumes. I wouldn’t apply the test result to every workload or treat a replica as a backup.
+
+Stopping a virtual machine leaves the physical host and its other services running. These tests didn’t simulate a physical host failure, a shared power or network outage, or a full cluster restore after losing quorum.

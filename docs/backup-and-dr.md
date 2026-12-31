@@ -4,15 +4,29 @@ The December health audit found **zero scheduled guest-backup artifacts** on the
 
 ## Put backup ownership on the backup server
 
-I set up a dedicated PBS datastore on a **ZFS mirror**. When the first backups from the two hosts landed in the same namespace, overlapping guest IDs collided. The hosts are not clustered, so the same ID can identify an unrelated guest on each. Separate host namespaces fixed that ambiguity. The coverage check read PBS directly: the hypervisor's storage listing did not return the namespaced backup groups.
+I set up a dedicated datastore on a **ZFS mirror**. When two hosts sent backups to the same namespace, their guest numbers collided. The hosts don’t share a Proxmox cluster, so the same number can identify a different guest on each. I gave each host its own namespace. The agent checked the backup server directly because the hypervisor’s storage list didn’t show those groups.
 
 The backup clients use a backup-only role that can write recovery points but cannot prune or delete them. PBS owns retention, pruning, garbage collection and integrity verification. That separation is ransomware-resistant against compromise of a backup client's credential: writing a bad new backup does not give the client permission to erase older points. A ZFS mirror helps with disk failure; it is not an independent second copy, and the design does not protect against compromise of the backup server itself. The review did not establish protection against site loss.
 
 ## Check coverage, then restore something
 
-The initial December coverage check confirmed **17 in-scope guest backup groups across two hosts**. Current job coverage is unverified here. The coverage check looks for expected guests in their namespace rather than treating one successful job as proof that every guest has a backup. Guest-disk archives exclude host-mounted data. The earlier Kubernetes proof of concept used [rebuild from code](decisions.md#8-kubernetes-proof-of-concept) instead of guest backups. That historical exclusion does not define the scope of later deployments.
+The initial December coverage check confirmed **17 in-scope guest backup groups across two hosts**. I wanted to know whether the backups were recent enough for each guest’s schedule, not just whether a group existed.
 
-I restored one container to a temporary guest and verified its configuration against the original. The restore changed the virtual adapter identity but retained the original network address. Keep it isolated, change its address, or make sure the original is down before attaching it. The drill proved the archive could be restored and its configuration read back. It did not test application recovery.
+On December 30, 2026, the agent matched **22 monitored guests across three hosts** to nonempty groups on the backup server. It checked each source host, guest type and guest number. All 22 were below their [warning ages](operations-evidence.md#set-backup-age-limits-by-schedule) at the morning check. The monitor checks a defined list. It doesn’t discover every guest or test the data inside an archive.
+
+Guest-disk archives exclude host-mounted data. The [Kubernetes prototype](decisions.md#8-kubernetes-proof-of-concept) used rebuilds from code instead of guest backups. That earlier choice doesn’t define the backup scope of the [three-host design](decisions.md#14-one-kubernetes-control-plane-across-three-hosts).
+
+## What the restores proved
+
+On December 7, a separate drill used a manual backup of the certificate authority. The restored service loaded its configuration and answered a local health check in isolation. The test didn’t cover issuing a certificate or switching clients to the restored service.
+
+On December 11, the agent restored a container and compared its configuration with the original. The virtual adapter identity changed, but the network address didn’t. That’s why I keep a test copy isolated. This drill verified configuration, not application recovery.
+
+## Test the warning and the receiver separately
+
+The agent used sample data to test the daily warning at 26 hours and the critical state at 36 hours. A missing backup group also triggered an alert in that test.
+
+On December 24, the agent sent a controlled failure and then a recovery signal. Healthchecks showed the check down and then clear. That verified the receiver without waiting for a backup to go stale. I don’t have evidence that a notification reached a person.
 
 ## Maintenance readiness
 
